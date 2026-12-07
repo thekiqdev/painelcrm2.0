@@ -36,6 +36,8 @@ export interface TaskAdvancedChecklistItem {
   id: string;
   text: string;
   completed: boolean;
+  description?: string;
+  completionSummary?: string;
 }
 
 /** Valor do formulário de configurações avançadas (controlado). */
@@ -122,6 +124,8 @@ export function unifiedTaskToFormValue(task: UnifiedTask): TaskAdvancedFormValue
       id: item.id,
       text: item.text,
       completed: item.completed,
+      ...(item.description ? { description: item.description } : {}),
+      ...(item.completionSummary ? { completionSummary: item.completionSummary } : {}),
     })),
     watchers: [], // UnifiedTask não expõe watchers por enquanto
     visibility: "internal",

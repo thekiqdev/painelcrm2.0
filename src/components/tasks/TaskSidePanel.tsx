@@ -658,6 +658,8 @@ export function TaskSidePanel({
 
               <section className="rounded-lg border bg-card p-3 shadow-sm">
                 <TaskChecklistEditor
+                  allowDetails
+                  label="Lista de Verificação"
                   items={localChecklist}
                   onChange={(next) => persistChecklist(next as UnifiedChecklistItem[])}
                 />

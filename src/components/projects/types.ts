@@ -38,6 +38,8 @@ export interface ChecklistItem {
   id: string;
   text: string;
   completed: boolean;
+  description?: string;
+  completionSummary?: string;
 }
 
 // Add ProjectFinanceItem type

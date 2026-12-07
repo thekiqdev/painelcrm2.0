@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { CalendarIcon, User, CheckSquare, Edit, X, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TaskChecklistEditor } from "@/components/tasks/TaskChecklistEditor";
 import { Task, ProjectList, ChecklistItem, Priority } from "./types";
 import { formatDate } from "./utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,11 +24,7 @@ interface TaskDetailDialogProps {
   listId: string | null;
   lists: ProjectList[];
   onToggleTaskStatus: (listId: string, taskId: string) => void;
-  onToggleChecklistItem: (itemId: string) => void;
-  onAddChecklistItem: (text: string) => void;
-  onDeleteChecklistItem: (itemId: string) => void;
-  newChecklistItemText: string;
-  setNewChecklistItemText: React.Dispatch<React.SetStateAction<string>>;
+  onChecklistChange: (items: ChecklistItem[]) => void | Promise<void>;
   editMode?: boolean;
   setEditMode?: React.Dispatch<React.SetStateAction<boolean>>;
   onUpdateTask?: (listId: string, taskId: string, updatedTaskData: Partial<Task>) => void;
@@ -40,11 +37,7 @@ export function TaskDetailDialog({
   listId,
   lists,
   onToggleTaskStatus,
-  onToggleChecklistItem,
-  onAddChecklistItem,
-  onDeleteChecklistItem,
-  newChecklistItemText,
-  setNewChecklistItemText,
+  onChecklistChange,
   editMode = false,
   setEditMode,
   onUpdateTask
@@ -67,12 +60,6 @@ export function TaskDetailDialog({
   }, [task, listId]);
 
   const [newTag, setNewTag] = useState("");
-
-  const handleAddItem = () => {
-    if (!newChecklistItemText.trim()) return;
-    onAddChecklistItem(newChecklistItemText);
-    setNewChecklistItemText("");
-  };
 
   // Handle edit mode changes
   const toggleEditMode = () => {
@@ -116,9 +103,6 @@ export function TaskDetailDialog({
   if (!task || !listId) return null;
 
   const checklistItems = task.checklist || [];
-  const completedItems = checklistItems.filter(item => item.completed).length;
-  const totalItems = checklistItems.length;
-  const progress = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -302,68 +286,14 @@ export function TaskDetailDialog({
             </div>
           )}
           
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <h4 className="text-sm font-semibold">Lista de Verificação</h4>
-              {totalItems > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {completedItems}/{totalItems} concluídos ({progress}%)
-                </span>
-              )}
-            </div>
-
-            {/* Barra de progresso */}
-            {totalItems > 0 && (
-              <div className="w-full bg-muted h-2 rounded-full mb-3">
-                <div 
-                  className="bg-primary h-2 rounded-full" 
-                  style={{ width: `${progress}%` }} 
-                />
-              </div>
-            )}
-
-            {/* Itens do checklist */}
-            <div className="space-y-2 mb-3">
-              {checklistItems.map(item => (
-                <div key={item.id} className="flex items-center group">
-                  <Checkbox 
-                    checked={item.completed} 
-                    onCheckedChange={() => onToggleChecklistItem(item.id)}
-                    className="mr-2"
-                  />
-                  <span className={cn("flex-1 text-sm", {"line-through text-muted-foreground": item.completed})}>
-                    {item.text}
-                  </span>
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    className="opacity-0 group-hover:opacity-100 h-6 w-6 p-0" 
-                    onClick={() => onDeleteChecklistItem(item.id)}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-
-            {/* Adicionar novo item ao checklist */}
-            <div className="flex gap-2">
-              <Input 
-                placeholder="Adicionar item à lista" 
-                value={newChecklistItemText} 
-                onChange={(e) => setNewChecklistItemText(e.target.value)}
-                className="text-sm"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && newChecklistItemText.trim()) {
-                    handleAddItem();
-                  }
-                }}
-              />
-              <Button onClick={handleAddItem} disabled={!newChecklistItemText.trim()}>
-                Adicionar
-              </Button>
-            </div>
-          </div>
+          <TaskChecklistEditor
+            label="Lista de Verificação"
+            allowDetails
+            items={checklistItems}
+            onChange={(next) => {
+              void onChecklistChange(next);
+            }}
+          />
 
           {!editMode && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

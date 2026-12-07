@@ -1,3 +1,5 @@
+import { normalizeChecklistItems } from "@/lib/checklistItem";
+
 /**
  * Tipo unificado de tarefa para a UI (Etapa 1 do plano de card/visualização).
  * Usado em Tarefas (global) e Projetos; campos opcionais conforme a origem.
@@ -16,6 +18,8 @@ export interface UnifiedChecklistItem {
   id: string;
   text: string;
   completed: boolean;
+  description?: string;
+  completionSummary?: string;
 }
 
 export interface UnifiedTaskAttachment {
@@ -94,12 +98,7 @@ function normalizePriority(priority: string | undefined): UnifiedTaskPriority {
 }
 
 function normalizeChecklist(items: unknown[] | undefined): UnifiedChecklistItem[] {
-  if (!Array.isArray(items)) return [];
-  return items.map((item: any) => ({
-    id: item?.id ?? `item-${Math.random().toString(36).slice(2)}`,
-    text: item?.text ?? item?.title ?? String(item ?? ''),
-    completed: Boolean(item?.completed),
-  }));
+  return normalizeChecklistItems(items);
 }
 
 /**

@@ -371,6 +371,15 @@ export function TaskFormDialog({
         />
       </div>
 
+      {(isStandalone || isChat || isProject) && (
+        <TaskChecklistEditor
+          items={checklist}
+          onChange={setChecklist}
+          allowDetails={isProject}
+          label="Checklist"
+        />
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-2">
           <Label>Prioridade</Label>
@@ -499,10 +508,6 @@ export function TaskFormDialog({
             </p>
           </div>
         </>
-      )}
-
-      {(isStandalone || isChat || isProject) && (
-        <TaskChecklistEditor items={checklist} onChange={setChecklist} />
       )}
 
       {isProject && (

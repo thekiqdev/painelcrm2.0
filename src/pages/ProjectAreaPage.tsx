@@ -8,7 +8,8 @@ import { TaskListView } from "@/components/projects/TaskListView";
 import { TaskDetailDialog } from "@/components/projects/TaskDetailDialog";
 import { TaskSidePanel, TaskFormDialog } from "@/components/tasks";
 import type { UnifiedTask } from "@/lib/taskUnified";
-import { ProjectList, Task, TaskStatus } from "@/components/projects/types";
+import { ProjectList, Task, TaskStatus, type ChecklistItem } from "@/components/projects/types";
+import { checklistItemPayload, normalizeChecklistItems } from "@/lib/checklistItem";
 import { ProjectArea } from "@/components/projects/types";
 import { projectsService, type AreaComment, type ProjectVersion } from "@/services/projects";
 import { ProjectVersionControlPanel } from "@/components/projects/ProjectVersionControlPanel";
@@ -111,7 +112,6 @@ export default function ProjectAreaPage() {
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<{ task: Task; listId: string } | null>(null);
   const [editingTask, setEditingTask] = useState(false);
-  const [newChecklistItemText, setNewChecklistItemText] = useState("");
   const [hideCompletedTasks, setHideCompletedTasks] = useState(false);
   const [fullViewTask, setFullViewTask] = useState<UnifiedTask | null>(null);
   const [comments, setComments] = useState<AreaComment[]>([]);
@@ -184,11 +184,7 @@ export default function ProjectAreaPage() {
             : undefined,
           tags: apiTask.tags || [],
           customFields: apiTask.custom_fields ?? {},
-          checklist: (apiTask.checklist || []).map((item: any, index: number) => ({
-            id: item.id || `checklist-${index}`,
-            text: item.text || item.title || "",
-            completed: item.completed || false,
-          })),
+          checklist: normalizeChecklistItems(apiTask.checklist),
         }));
         return {
           id: apiList.id,
@@ -382,6 +378,23 @@ export default function ProjectAreaPage() {
       await reloadProjectVersions();
     } catch (e) {
       toast.error("Erro ao mover tarefa");
+    }
+  };
+
+  const saveChecklist = async (items: ChecklistItem[]) => {
+    if (!selectedTask) return;
+    try {
+      const checklist = items.map(checklistItemPayload);
+      await projectsService.updateProjectTask(selectedTask.task.id, { checklist });
+      setSelectedTask((prev) =>
+        prev ? { ...prev, task: { ...prev.task, checklist } } : prev,
+      );
+      setFullViewTask((prev) =>
+        prev && prev.id === selectedTask.task.id ? { ...prev, checklist } : prev,
+      );
+      await refreshTasks();
+    } catch {
+      toast.error("Erro ao atualizar checklist");
     }
   };
 
@@ -909,11 +922,7 @@ export default function ProjectAreaPage() {
         listId={selectedTask?.listId ?? null}
         lists={lists}
         onToggleTaskStatus={toggleTaskStatus}
-        onToggleChecklistItem={async () => {}}
-        onAddChecklistItem={async () => {}}
-        onDeleteChecklistItem={async () => {}}
-        newChecklistItemText={newChecklistItemText}
-        setNewChecklistItemText={setNewChecklistItemText}
+        onChecklistChange={saveChecklist}
         editMode={editingTask}
         setEditMode={setEditingTask}
         onUpdateTask={updateTask}

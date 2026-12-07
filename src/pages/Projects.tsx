@@ -21,6 +21,7 @@ import { EditListDialog } from "@/components/projects/EditListDialog";
 
 // Importações de tipos e dados
 import { Project, ProjectList, Task, ChecklistItem, TaskStatus } from "@/components/projects/types";
+import { checklistItemPayload, normalizeChecklistItems } from "@/lib/checklistItem";
 import { Member } from "@/components/shared/types";
 import { projectsService, Project as ApiProject, ProjectList as ApiProjectList, ProjectTask as ApiProjectTask, type ProjectVersion } from "@/services/projects";
 import { membersService } from "@/services/members";
@@ -130,16 +131,7 @@ function mapApiProjectTasksToUiTasks(
     assignee: apiTask.assignee_id ? members.find((m) => m.id === apiTask.assignee_id) : undefined,
     tags: apiTask.tags || [],
     customFields: apiTask.custom_fields ?? {},
-    checklist: (apiTask.checklist || []).map(
-      (
-        item: { id?: string; text?: string; title?: string; completed?: boolean },
-        index: number,
-      ) => ({
-        id: item.id || `checklist-${index}`,
-        text: item.text || item.title || "",
-        completed: item.completed || false,
-      }),
-    ),
+    checklist: normalizeChecklistItems(apiTask.checklist),
   }));
 }
 
@@ -206,7 +198,6 @@ const Projects = () => {
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [editingList, setEditingList] = useState<ProjectList | null>(null);
   const [selectedTask, setSelectedTask] = useState<{task: Task, listId: string} | null>(null);
-  const [newChecklistItemText, setNewChecklistItemText] = useState("");
   const [editingTask, setEditingTask] = useState(false);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
@@ -1330,11 +1321,7 @@ const Projects = () => {
       dueDate: apiTask.due_date || undefined,
       assignee,
       tags: apiTask.tags || [],
-      checklist: (apiTask.checklist || []).map((item: any, index: number) => ({
-        id: item.id || `checklist-${index}`,
-        text: item.text || item.title || "",
-        completed: item.completed || false,
-      })),
+      checklist: normalizeChecklistItems(apiTask.checklist),
     };
     const updatedProject = {
       ...selectedProject,
@@ -1529,11 +1516,7 @@ const Projects = () => {
       if (updatedTaskData.assignee !== undefined) updateData.assignee_id = updatedTaskData.assignee?.id || null;
       if (updatedTaskData.tags !== undefined) updateData.tags = updatedTaskData.tags;
       if (updatedTaskData.checklist !== undefined) {
-        updateData.checklist = updatedTaskData.checklist.map(item => ({
-          id: item.id,
-          text: item.text,
-          completed: item.completed
-        }));
+        updateData.checklist = updatedTaskData.checklist.map(checklistItemPayload);
       }
       
       // Atualizar no backend
@@ -1582,183 +1565,56 @@ const Projects = () => {
   };
 
   // Funções para gestão do checklist
-  const toggleChecklistItem = async (itemId: string) => {
+  const saveChecklist = async (items: ChecklistItem[]) => {
     if (!selectedTask || !selectedProject) return;
-    
+
     try {
       const task = selectedTask.task;
-      const updatedChecklist = (task.checklist || []).map(item => 
-        item.id === itemId ? { ...item, completed: !item.completed } : item
-      );
-      
-      // Verificar se todos os itens estão completos
-      const allCompleted = updatedChecklist.length > 0 && updatedChecklist.every(item => item.completed);
+      const checklist = items.map(checklistItemPayload);
+      const allCompleted = checklist.length > 0 && checklist.every((item) => item.completed);
       const newStatus: TaskStatus = allCompleted ? "completed" : task.status;
-      
-      // Atualizar no backend
-      await projectsService.updateProjectTask(task.id, {
-        checklist: updatedChecklist.map(item => ({
-          id: item.id,
-          text: item.text,
-          completed: item.completed
-        })),
-        status: newStatus
-      });
-      
+
       const updatedProject = {
         ...selectedProject,
-        lists: selectedProject.lists.map(list => {
+        lists: selectedProject.lists.map((list) => {
           if (list.id !== selectedTask.listId) return list;
-          
           return {
             ...list,
-            tasks: list.tasks.map(t => {
+            tasks: list.tasks.map((t) => {
               if (t.id !== task.id) return t;
-              
-              if (allCompleted && t.status !== "completed") {
-                toast.success("Todas as tarefas concluídas!");
-              }
-              
-              return {
-                ...t,
-                status: newStatus,
-                checklist: updatedChecklist
-              };
-            })
+              return { ...t, status: newStatus, checklist };
+            }),
           };
-        })
+        }),
       };
 
-      // Atualizar states
-      setProjects(projects.map(p => p.id === selectedProject.id ? updatedProject : p));
+      setProjects(projects.map((p) => (p.id === selectedProject.id ? updatedProject : p)));
       setSelectedProject(updatedProject);
-      
-      // Atualizar a tarefa selecionada
-      const updatedList = updatedProject.lists.find(list => list.id === selectedTask.listId);
-      if (updatedList) {
-        const updatedTask = updatedList.tasks.find(t => t.id === task.id);
-        if (updatedTask) {
-          setSelectedTask({task: updatedTask, listId: selectedTask.listId});
-        }
+      const updatedList = updatedProject.lists.find((list) => list.id === selectedTask.listId);
+      const updatedTask = updatedList?.tasks.find((t) => t.id === task.id);
+      if (updatedTask) {
+        setSelectedTask({ task: updatedTask, listId: selectedTask.listId });
+      }
+      setFullViewTask((prev) =>
+        prev && prev.id === task.id
+          ? { ...prev, checklist, status: newStatus as UnifiedTask["status"] }
+          : prev,
+      );
+
+      await projectsService.updateProjectTask(task.id, {
+        checklist,
+        status: newStatus,
+      });
+      if (allCompleted && task.status !== "completed") {
+        toast.success("Todas as tarefas concluídas!");
       }
       void refreshTaskDerivedMetrics();
     } catch (error) {
-      console.error('Erro ao atualizar checklist:', error);
-      toast.error('Erro ao atualizar checklist');
-    }
-  };
-
-  const addChecklistItem = async (text: string) => {
-    if (!selectedTask || !selectedProject || !text.trim()) return;
-    
-    try {
-      const task = selectedTask.task;
-      const newItem: ChecklistItem = {
-        id: `cl-${Date.now()}`,
-        text: text.trim(),
-        completed: false
-      };
-      
-      const updatedChecklist = [...(task.checklist || []), newItem];
-      
-      // Atualizar no backend
-      await projectsService.updateProjectTask(task.id, {
-        checklist: updatedChecklist.map(item => ({
-          id: item.id,
-          text: item.text,
-          completed: item.completed
-        }))
-      });
-      
-      const updatedProject = {
-        ...selectedProject,
-        lists: selectedProject.lists.map(list => {
-          if (list.id !== selectedTask.listId) return list;
-          
-          return {
-            ...list,
-            tasks: list.tasks.map(t => {
-              if (t.id !== task.id) return t;
-              
-              return {
-                ...t,
-                checklist: updatedChecklist
-              };
-            })
-          };
-        })
-      };
-
-      setProjects(projects.map(p => p.id === selectedProject.id ? updatedProject : p));
-      setSelectedProject(updatedProject);
-      
-      // Atualizar a tarefa selecionada
-      const updatedList = updatedProject.lists.find(list => list.id === selectedTask.listId);
-      if (updatedList) {
-        const updatedTask = updatedList.tasks.find(t => t.id === task.id);
-        if (updatedTask) {
-          setSelectedTask({task: updatedTask, listId: selectedTask.listId});
-        }
-      }
-      
-      toast.success("Item adicionado à lista de verificação");
-    } catch (error) {
-      console.error('Erro ao adicionar item ao checklist:', error);
-      toast.error('Erro ao adicionar item ao checklist');
-    }
-  };
-
-  const deleteChecklistItem = async (itemId: string) => {
-    if (!selectedTask || !selectedProject) return;
-    
-    try {
-      const task = selectedTask.task;
-      const updatedChecklist = (task.checklist || []).filter(item => item.id !== itemId);
-      
-      // Atualizar no backend
-      await projectsService.updateProjectTask(task.id, {
-        checklist: updatedChecklist.map(item => ({
-          id: item.id,
-          text: item.text,
-          completed: item.completed
-        }))
-      });
-      
-      const updatedProject = {
-        ...selectedProject,
-        lists: selectedProject.lists.map(list => {
-          if (list.id !== selectedTask.listId) return list;
-          
-          return {
-            ...list,
-            tasks: list.tasks.map(t => {
-              if (t.id !== task.id) return t;
-              
-              return {
-                ...t,
-                checklist: updatedChecklist
-              };
-            })
-          };
-        })
-      };
-
-      setProjects(projects.map(p => p.id === selectedProject.id ? updatedProject : p));
-      setSelectedProject(updatedProject);
-      
-      // Atualizar a tarefa selecionada
-      const updatedList = updatedProject.lists.find(list => list.id === selectedTask.listId);
-      if (updatedList) {
-        const updatedTask = updatedList.tasks.find(t => t.id === task.id);
-        if (updatedTask) {
-          setSelectedTask({task: updatedTask, listId: selectedTask.listId});
-        }
-      }
-      
-      toast.success("Item removido da lista de verificação");
-    } catch (error) {
-      console.error('Erro ao remover item do checklist:', error);
-      toast.error('Erro ao remover item do checklist');
+      setProjects(projects);
+      setSelectedProject(selectedProject);
+      setSelectedTask(selectedTask);
+      console.error("Erro ao atualizar checklist:", error);
+      toast.error("Erro ao atualizar checklist");
     }
   };
 
@@ -2572,11 +2428,7 @@ const Projects = () => {
             listId={selectedTask?.listId || null}
             lists={selectedProject?.lists || []}
             onToggleTaskStatus={toggleTaskStatus}
-            onToggleChecklistItem={toggleChecklistItem}
-            onAddChecklistItem={addChecklistItem}
-            onDeleteChecklistItem={deleteChecklistItem}
-            newChecklistItemText={newChecklistItemText}
-            setNewChecklistItemText={setNewChecklistItemText}
+            onChecklistChange={saveChecklist}
             editMode={editingTask}
             setEditMode={setEditingTask}
             onUpdateTask={updateTask}
