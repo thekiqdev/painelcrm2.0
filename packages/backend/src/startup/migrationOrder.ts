@@ -592,5 +592,9 @@ export const MIGRATION_ORDER = [
   '366_service_orders_sent_status_and_shared_notification.sql',
   /** Cliente — CPF, CNPJ, RG, razão social e documento de cobrança */
   '370_clients_cpf_cnpj_split.sql',
+  /** Módulos do painel — preferência do tenant, sem alterar o override comercial */
+  '371_tenant_workspace_modules.sql',
+  /** Onboarding — etapa "O que você vai usar?" entre empresa e equipe */
+  '372_onboarding_modules_step.sql',
   'create-admin-user.sql',
 ];

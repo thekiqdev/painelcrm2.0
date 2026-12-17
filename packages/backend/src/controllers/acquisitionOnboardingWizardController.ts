@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AuthRequest } from '../middleware/auth.js';
 import {
   completeWizardCompanyStep,
+  completeWizardModulesStep,
   completeWizardUsersStep,
   completeWizardWhatsappStep,
   skipWizardWhatsappStep,
@@ -19,6 +20,8 @@ import {
 } from '../acquisition/onboardingWizardValidation.js';
 import { getRequestLocale } from '../middleware/localeMiddleware.js';
 import { resolveSessionAvatarDisplay } from '../acquisition/acquisitionSessionAvatarService.js';
+import { WORKSPACE_MODULE_CARDS } from '../constants/workspaceModules.js';
+import { isTenantAdmin } from '../utils/tenant.js';
 
 const whatsappSchema = z.object({
   session_token: z.string().min(8),
@@ -182,6 +185,62 @@ export async function postWizardWhatsappComplete(req: AuthRequest, res: Response
     }
     console.error('[wizard] whatsapp', e);
     res.status(500).json({ ok: false, error: 'Erro ao confirmar WhatsApp' });
+  }
+}
+
+const modulesSchema = z.object({
+  session_token: z.string().min(8),
+  use_all: z.boolean().optional(),
+  modules: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1),
+        enabled: z.boolean(),
+      }),
+    )
+    .max(WORKSPACE_MODULE_CARDS.length)
+    .optional(),
+});
+
+export async function postWizardModules(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const tenantId = req.tenantId;
+    if (!tenantId || !req.userId) {
+      res.status(403).json({ ok: false, error: 'Não autenticado' });
+      return;
+    }
+    if (!(await isTenantAdmin(req.userId))) {
+      res.status(403).json({
+        ok: false,
+        code: 'WORKSPACE_MODULES_FORBIDDEN',
+        error: 'Apenas o administrador da conta pode alterar os módulos.',
+      });
+      return;
+    }
+    const body = modulesSchema.parse(req.body);
+    const result = await completeWizardModulesStep({
+      sessionToken: body.session_token,
+      tenantId,
+      userId: req.userId,
+      useAll: body.use_all === true,
+      modules: body.modules ?? [],
+    });
+    if (!result.ok) {
+      res.status(result.reason === 'session_mismatch' ? 404 : 400).json({
+        ok: false,
+        code: result.reason,
+        error: result.error,
+      });
+      return;
+    }
+    res.json({ ok: true, wizard: result.wizard });
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      res.status(400).json({ ok: false, error: 'Informe os módulos para atualizar.' });
+      return;
+    }
+    console.error('[wizard] modules', e);
+    res.status(500).json({ ok: false, error: 'Erro ao salvar os módulos' });
   }
 }
 

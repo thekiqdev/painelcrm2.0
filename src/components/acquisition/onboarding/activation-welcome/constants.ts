@@ -1,4 +1,4 @@
-import { Building2, MessageCircle, User, Users } from 'lucide-react';
+import { Building2, LayoutGrid, MessageCircle, User, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export const ACTIVATION_WELCOME_HEADLINE = {
@@ -57,7 +57,7 @@ export const ACTIVATION_TRIAL_BADGE = 'Avaliação gratuita ativa';
 
 export const PROFILE_ROLE_LABEL = 'Administrador inicial';
 
-export type ActivationJourneyStepId = 'profile' | 'company' | 'users' | 'whatsapp';
+export type ActivationJourneyStepId = 'profile' | 'company' | 'modules' | 'users' | 'whatsapp';
 
 export type OperationPillarId = 'company' | 'users' | 'whatsapp';
 
@@ -70,6 +70,7 @@ export const ACTIVATION_JOURNEY_STEPS: {
 }[] = [
   { id: 'profile', label: 'Perfil criado', icon: User },
   { id: 'company', label: 'Empresa', icon: Building2 },
+  { id: 'modules', label: 'Módulos', icon: LayoutGrid },
   { id: 'users', label: 'Equipe', icon: Users },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
 ];

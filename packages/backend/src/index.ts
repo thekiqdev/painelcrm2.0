@@ -80,6 +80,7 @@ import googleDriveIntegrationRoutes from './routes/googleDriveIntegrationRoutes.
 import asaasIntegrationRoutes from './routes/asaasIntegrationRoutes.js';
 import mercadoPagoIntegrationRoutes from './routes/mercadoPagoIntegrationRoutes.js';
 import apiKeyRoutes from './routes/apiKeyRoutes.js';
+import workspaceModulesRoutes from './routes/workspaceModulesRoutes.js';
 import * as mercadoPagoIntegrationController from './controllers/mercadoPagoIntegrationController.js';
 import { mercadoPagoFeatureGuard } from './middleware/mercadoPagoFeatureGuard.js';
 import appointmentsRoutes from './routes/appointmentsRoutes.js';
@@ -470,6 +471,7 @@ app.use('/api/whatsapp-template-categories', whatsappTemplateCategoriesRoutes);
 app.use('/api/whatsapp-message-templates', whatsappMessageTemplatesRoutes);
 app.use('/api/messages', messagesRoutes);
 app.get('/api/plans', plansController.listPublicPlans);
+app.get('/api/plans/:planId/workspace-modules', plansController.getPublicPlanWorkspaceModules);
 app.use('/api/plan-purchase', planPurchaseRoutes);
 app.use('/api/billing', billingRoutes);
 app.use(
@@ -496,6 +498,7 @@ app.get(
 app.use('/api/me/tenant', myTenantPlanRoutes);
 /** Perfil pessoal / negócio: GET|PUT /api/me/profile, avatar, senha por WhatsApp, business-profile */
 app.use('/api/me', meProfileRoutes);
+app.use('/api/settings', workspaceModulesRoutes);
 app.use('/api/integrations/google', googleCalendarIntegrationRoutes);
 app.use('/api/integrations/google-drive', googleDriveIntegrationRoutes);
 app.use('/api/integrations/asaas', asaasIntegrationRoutes);

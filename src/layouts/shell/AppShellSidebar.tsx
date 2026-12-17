@@ -170,6 +170,15 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
   ]);
 
   const show = (feature: boolean, moduleId: string) => feature && canView(moduleId);
+  const showRelationship =
+    show(hasClients, 'clients') || show(hasLeads, 'leads') || show(hasAgenda, 'agenda');
+  const showService =
+    show(hasChat, 'chat') || show(hasTickets, 'tickets') || show(hasChatbotFlows, 'chatbot_flows');
+  const showDocs =
+    show(hasProposals, 'proposals') ||
+    show(hasServiceOrders, 'service_orders') ||
+    show(hasContracts, 'contracts');
+  const showProjectsGroup = show(hasProjects, 'projects') || show(hasTasks, 'tasks');
   const unseenLeads = useLeadUnseenCount(show(hasLeads, 'leads'));
   const unseenLeadsLabel = formatUnseenCount(unseenLeads);
 
@@ -311,6 +320,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="gap-0.5">
+        {show(hasDashboard, 'dashboard') ? (
         <SidebarGroup className="py-1.5">
           <SidebarMenu className="gap-0.5">
             {show(hasDashboard, 'dashboard') && (
@@ -331,7 +341,9 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             )}
           </SidebarMenu>
         </SidebarGroup>
+        ) : null}
         
+        {showRelationship ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_relationship')}
@@ -377,7 +389,9 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
 
+        {showService ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_service')}
@@ -403,6 +417,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
 
         {show(hasInvoices, 'billing') &&
         (hasPermissionKey('billing.view_invoices') ||
@@ -432,6 +447,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
           </SidebarGroup>
         ) : null}
 
+        {showDocs ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_docs')}
@@ -456,7 +472,9 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
 
+        {showProjectsGroup ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_projects')}
@@ -486,6 +504,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
 
         {show(hasFunnels, 'funnels') && (
           <SidebarGroup className="py-1.5">
@@ -500,6 +519,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
           </SidebarGroup>
         )}
 
+        {show(hasProducts, 'products') ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_store')}
@@ -516,6 +536,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
         
         {show(hasExpenses, 'finance') &&
         (hasPermissionKey('finance.view') ||
@@ -574,6 +595,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
         </SidebarGroup>
         ) : null}
         
+        {show(hasSettings, 'settings') ? (
         <SidebarGroup className="py-1.5">
           <SidebarGroupLabel className={cn('px-2.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50', collapsed && 'sr-only')}>
             {t('g_settings')}
@@ -586,6 +608,7 @@ export const AppShellSidebar = React.memo(function AppShellSidebar() {
           </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : null}
       </SidebarContent>
     </Sidebar>
   );

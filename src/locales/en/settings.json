@@ -24,6 +24,8 @@
   "mob_preferences": "Preferences",
   "sec_companyData": "Company details",
   "sec_companyData_desc": "Company identity and registration details",
+  "sec_modules": "Modules",
+  "sec_modules_desc": "Choose what shows in the panel",
   "sec_billing": "Billing",
   "sec_billing_desc": "Plan, invoices, and payment method",
   "sec_users": "Users",

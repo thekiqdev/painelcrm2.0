@@ -13,6 +13,7 @@ const TENANT_SCOPED_TABLES = [
   'tenant_billing',
   'customer_invoices',
   'tenant_feature_overrides',
+  'tenant_workspace_modules',
   'tenant_admin_notes',
   'tenant_tags',
   'project_templates',

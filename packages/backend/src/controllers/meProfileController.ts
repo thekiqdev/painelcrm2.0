@@ -317,7 +317,9 @@ export async function postMeProfileAvatar(req: AuthRequest, res: Response): Prom
       return;
     }
     const userId = req.userId!;
-    if (!assertMeProfileEditToken(req, res)) return;
+    const prevUrl = await getPreviousAvatarUrlForMe(userId);
+    // A primeira foto (checkout) entra sem o código do WhatsApp. Trocar uma foto já salva continua exigindo o código.
+    if (prevUrl && !assertMeProfileEditToken(req, res)) return;
     const file = req.file;
     if (!file?.buffer) {
       res.status(400).json({ error: 'Arquivo obrigatório (campo file).' });
@@ -327,8 +329,6 @@ export async function postMeProfileAvatar(req: AuthRequest, res: Response): Prom
     const tenantId = req.tenantId ?? null;
     const tenantUuid = getTenantIdOrNull(req.tenantId);
     const tenantSegment = tenantUuid || 'no-tenant';
-
-    const prevUrl = await getPreviousAvatarUrlForMe(userId);
 
     let publicUrl: string;
     let keyOut: string;

@@ -37,6 +37,7 @@ import {
   LayoutGrid,
   ClipboardList,
   Users,
+  SlidersHorizontal,
   MessageCircle,
   Mail,
   Headphones,
@@ -59,6 +60,12 @@ import { CheckoutAppShell } from '@/components/checkout/CheckoutAppShell';
 import { CheckoutCompactStepper } from '@/components/checkout/CheckoutCompactStepper';
 import { CheckoutShellHeader } from '@/components/checkout/CheckoutShellHeader';
 import { CompanyLogoUpload } from '@/components/onboarding/wizard/company-step/CompanyLogoUpload';
+import { CheckoutAdminCard } from '@/components/checkout/CheckoutAdminCard';
+import { WorkspaceModuleChoiceList } from '@/components/modules/WorkspaceModuleChoiceList';
+import {
+  getPublicPlanWorkspaceModules,
+  type WorkspaceModuleView,
+} from '@/services/workspaceModules';
 import { LANDING_CHECKOUT_PREFILL_KEY } from '@/lib/landingCheckoutPrefill';
 import {
   formatMoneyBRL,
@@ -77,6 +84,7 @@ import {
   type InlineCreditCardFormState,
 } from '@/components/payments/InlineCreditCardPaymentForm';
 import { uploadCatalogImageFile } from '@/services/catalogMediaUpload';
+import { postMeProfileAvatar } from '@/services/meProfile';
 import { putMyTenantCompany } from '@/services/tenantCompany';
 
 const checkoutResumeEnabled = import.meta.env.VITE_CHECKOUT_RESUME_V1 === 'true';
@@ -377,9 +385,12 @@ function effectivePaymentDisplayMethod(
   return inferPaymentMethodFromResult(result) ?? uiPaymentMethod;
 }
 
+const CHECKOUT_MODULES_STEP = 6;
+
 const STEP_DEFS = [
   { id: 1, titleKey: 'step_plan', icon: LayoutGrid },
   { id: 2, titleKey: 'step_company', icon: Building2 },
+  { id: CHECKOUT_MODULES_STEP, titleKey: 'step_modules', icon: SlidersHorizontal },
   { id: 3, titleKey: 'step_admin', icon: Users },
   { id: 4, titleKey: 'step_summary', icon: ClipboardList },
   { id: 5, titleKey: 'step_pay', icon: CreditCard },
@@ -512,12 +523,16 @@ export default function PlanCheckout() {
   const [logoDarkFile, setLogoDarkFile] = useState<File | null>(null);
   const [logoLightPreview, setLogoLightPreview] = useState<string | null>(null);
   const [logoDarkPreview, setLogoDarkPreview] = useState<string | null>(null);
+  const [adminAvatarFile, setAdminAvatarFile] = useState<File | null>(null);
+  const [adminAvatarPreview, setAdminAvatarPreview] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState<'light' | 'dark' | 'flush' | null>(null);
   const flushPendingCompanyLogoRef = useRef<() => Promise<void>>(async () => {});
   const logoLightPreviewRef = useRef<string | null>(null);
   const logoDarkPreviewRef = useRef<string | null>(null);
+  const adminAvatarPreviewRef = useRef<string | null>(null);
   logoLightPreviewRef.current = logoLightPreview;
   logoDarkPreviewRef.current = logoDarkPreview;
+  adminAvatarPreviewRef.current = adminAvatarPreview;
   /** S4: QR PIX ampliado (tap). */
   const [pixQrEnlarged, setPixQrEnlarged] = useState(false);
   const stepTitleRef = useRef<HTMLHeadingElement>(null);
@@ -563,6 +578,16 @@ export default function PlanCheckout() {
 
   /** Fluxo assentos com sessão pronta: preparar pagamento, preview e ações do hub. */
   const seatAddonFlowActive = isCheckoutUpgrade && seatAddonBillingContextActive;
+
+  /** Cadastro novo e troca de plano. Renovação, retomada e assentos não escolhem módulos. */
+  const showModulesInCheckout =
+    !isResumeMode && !isRenewMode && !seatAddonBillingContextActive && !resumePaymentOnly;
+
+  const [checkoutModules, setCheckoutModules] = useState<WorkspaceModuleView[]>([]);
+  const [checkoutModuleEnabled, setCheckoutModuleEnabled] = useState<Record<string, boolean>>({});
+  const [checkoutModulesUseAll, setCheckoutModulesUseAll] = useState(false);
+  const [checkoutModulesLoading, setCheckoutModulesLoading] = useState(false);
+  const [checkoutModulesLoadFailed, setCheckoutModulesLoadFailed] = useState(false);
 
   /**
    * Valor a pagar agora no seat_addon: pró-rata do incremental — nunca o preço cheio do plano (`amountCents`).
@@ -1076,6 +1101,34 @@ export default function PlanCheckout() {
     }
   }, [step, plansLoading, plansCatalog.length, isResumeMode, isRenewMode]);
 
+  useEffect(() => {
+    if (step !== CHECKOUT_MODULES_STEP || !plan?.id) return;
+    let cancelled = false;
+    setCheckoutModulesLoading(true);
+    setCheckoutModulesLoadFailed(false);
+    void getPublicPlanWorkspaceModules(plan.id).then((res) => {
+      if (cancelled) return;
+      if (res.error || !res.data?.modules) {
+        setCheckoutModulesLoadFailed(true);
+        setCheckoutModules([]);
+      } else {
+        const modules = res.data.modules;
+        setCheckoutModules(modules);
+        setCheckoutModuleEnabled((current) => {
+          const sameKeys =
+            modules.length > 0 && modules.every((module) => Object.prototype.hasOwnProperty.call(current, module.key));
+          if (sameKeys) return current;
+          return Object.fromEntries(modules.map((module) => [module.key, true]));
+        });
+        setCheckoutModulesLoadFailed(false);
+      }
+      setCheckoutModulesLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, plan?.id]);
+
   /**
    * Um único plano no catálogo: pré-seleciona no passo 1 (ex. «Começar grátis» → /checkout sem state).
    * Não pula a etapa Plano — diferente de `applyPlanFromLanding` quando vem `state.plan` da vitrine.
@@ -1355,40 +1408,70 @@ export default function PlanCheckout() {
     setPreview(URL.createObjectURL(file));
   };
 
+  const handleAdminPhotoPick = (file: File | null) => {
+    revokeLogoPreview(adminAvatarPreview);
+    if (!file) {
+      setAdminAvatarFile(null);
+      setAdminAvatarPreview(null);
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      toast.error('Envie uma imagem (PNG, JPG ou WebP).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('A foto deve ter no máximo 5 MB.');
+      return;
+    }
+    setAdminAvatarFile(file);
+    setAdminAvatarPreview(URL.createObjectURL(file));
+  };
+
   const flushPendingCompanyLogo = useCallback(async () => {
-    if (!logoLightFile && !logoDarkFile) return;
+    if (!logoLightFile && !logoDarkFile && !adminAvatarFile) return;
     setUploadingLogo('flush');
     try {
-      let lightUrl: string | null = null;
-      let darkUrl: string | null = null;
-      if (logoLightFile) {
-        lightUrl = await uploadCatalogImageFile(logoLightFile, 'tenant_logo_light');
+      if (logoLightFile || logoDarkFile) {
+        let lightUrl: string | null = null;
+        let darkUrl: string | null = null;
+        if (logoLightFile) {
+          lightUrl = await uploadCatalogImageFile(logoLightFile, 'tenant_logo_light');
+        }
+        if (logoDarkFile) {
+          darkUrl = await uploadCatalogImageFile(logoDarkFile, 'tenant_logo_dark');
+        }
+        /** Se só um lado foi enviado, replica no outro até o usuário ajustar em Configurações. */
+        const resolvedLight = lightUrl ?? darkUrl;
+        const resolvedDark = darkUrl ?? lightUrl;
+        const put = await putMyTenantCompany({
+          ...(resolvedLight ? { logo_light_url: resolvedLight } : {}),
+          ...(resolvedDark ? { logo_dark_url: resolvedDark } : {}),
+          ...(company.company_name.trim() ? { name: company.company_name.trim() } : {}),
+        });
+        if (put.error) {
+          console.warn('[PlanCheckout] logo put', put.error);
+          toast.message('Conta criada. Você pode enviar o logo depois em Configurações.');
+        } else {
+          setLogoLightFile(null);
+          setLogoDarkFile(null);
+        }
       }
-      if (logoDarkFile) {
-        darkUrl = await uploadCatalogImageFile(logoDarkFile, 'tenant_logo_dark');
+      if (adminAvatarFile) {
+        const avatar = await postMeProfileAvatar(adminAvatarFile);
+        if (avatar.error) {
+          console.warn('[PlanCheckout] avatar', avatar.error);
+          toast.message('Conta criada. Você pode enviar a foto depois no perfil.');
+        } else {
+          setAdminAvatarFile(null);
+        }
       }
-      /** Se só um lado foi enviado, replica no outro até o usuário ajustar em Configurações. */
-      const resolvedLight = lightUrl ?? darkUrl;
-      const resolvedDark = darkUrl ?? lightUrl;
-      const put = await putMyTenantCompany({
-        ...(resolvedLight ? { logo_light_url: resolvedLight } : {}),
-        ...(resolvedDark ? { logo_dark_url: resolvedDark } : {}),
-        ...(company.company_name.trim() ? { name: company.company_name.trim() } : {}),
-      });
-      if (put.error) {
-        console.warn('[PlanCheckout] logo put', put.error);
-        toast.message('Conta criada. Você pode enviar o logo depois em Configurações.');
-        return;
-      }
-      setLogoLightFile(null);
-      setLogoDarkFile(null);
     } catch (e) {
       console.warn('[PlanCheckout] logo upload', e);
-      toast.message('Conta criada. Você pode enviar o logo depois em Configurações.');
+      toast.message('Conta criada. Você pode enviar o logo e a foto depois em Configurações.');
     } finally {
       setUploadingLogo(null);
     }
-  }, [logoLightFile, logoDarkFile, company.company_name]);
+  }, [logoLightFile, logoDarkFile, adminAvatarFile, company.company_name]);
 
   flushPendingCompanyLogoRef.current = flushPendingCompanyLogo;
 
@@ -1396,8 +1479,25 @@ export default function PlanCheckout() {
     return () => {
       revokeLogoPreview(logoLightPreviewRef.current);
       revokeLogoPreview(logoDarkPreviewRef.current);
+      revokeLogoPreview(adminAvatarPreviewRef.current);
     };
   }, []);
+
+  const checkoutWorkspaceModulesBody = () => {
+    if (!showModulesInCheckout) return {};
+    if (checkoutModulesUseAll || checkoutModulesLoadFailed || checkoutModules.length === 0) {
+      return { workspace_modules: { use_all: true } };
+    }
+    return {
+      workspace_modules: {
+        use_all: false,
+        modules: checkoutModules.map((card) => ({
+          key: card.key,
+          enabled: checkoutModuleEnabled[card.key] !== false,
+        })),
+      },
+    };
+  };
 
   const handleNext = async () => {
     if (step === 1) {
@@ -1410,11 +1510,15 @@ export default function PlanCheckout() {
     }
     if (step === 2) {
       if (isCheckoutUpgrade) {
-        setStep(4);
+        setStep(showModulesInCheckout ? CHECKOUT_MODULES_STEP : 4);
         return;
       }
       if (!validateCompanyStep()) return;
-      setStep(3);
+      setStep(showModulesInCheckout ? CHECKOUT_MODULES_STEP : 3);
+      return;
+    }
+    if (step === CHECKOUT_MODULES_STEP) {
+      setStep(isCheckoutUpgrade ? 4 : 3);
       return;
     }
     if (step === 3) {
@@ -1483,6 +1587,7 @@ export default function PlanCheckout() {
         ...(isCustom ? { users_count: usersCount } : {}),
         ...(docDigits ? { cpf_cnpj: docDigits } : {}),
         ...(company.phone?.trim() ? { phone: company.phone.trim() } : {}),
+        ...checkoutWorkspaceModulesBody(),
       });
 
       const res = await apiClient.post<TrialSignupResponse>('/api/plan-purchase/complete-signup-trial', body);
@@ -1542,8 +1647,20 @@ export default function PlanCheckout() {
       setStep(1);
       return;
     }
-    if (isCheckoutUpgrade && (step === 3 || step === 4)) {
+    if (isCheckoutUpgrade && step === 4) {
+      setStep(showModulesInCheckout ? CHECKOUT_MODULES_STEP : 2);
+      return;
+    }
+    if (isCheckoutUpgrade && step === 3) {
       setStep(2);
+      return;
+    }
+    if (step === CHECKOUT_MODULES_STEP) {
+      setStep(2);
+      return;
+    }
+    if (step === 3 && showModulesInCheckout) {
+      setStep(CHECKOUT_MODULES_STEP);
       return;
     }
     if (step > 1) setStep(step - 1);
@@ -1689,6 +1806,7 @@ export default function PlanCheckout() {
             ...(!existingTenantId ? { password } : {}),
             whatsapp: adminWhatsapp.trim(),
             ...(company.phone?.trim() ? { phone: company.phone.trim() } : {}),
+            ...checkoutWorkspaceModulesBody(),
           }
         : {
             ...(company.company_name?.trim() ? { company_name: company.company_name.trim() } : {}),
@@ -1696,6 +1814,7 @@ export default function PlanCheckout() {
             ...(company.responsible_name?.trim() ? { responsible_name: company.responsible_name.trim() } : {}),
             ...(docDigits ? { cpf_cnpj: docDigits } : {}),
             ...(company.phone?.trim() ? { phone: company.phone.trim() } : {}),
+            ...checkoutWorkspaceModulesBody(),
           }),
     });
 
@@ -1851,7 +1970,8 @@ export default function PlanCheckout() {
     const raw = seatAddonBillingContextActive
       ? SEAT_ADDON_STEP_DEFS
       : STEP_DEFS.filter((s) => {
-          if ((isResumeMode || (isRenewMode && resumePaymentOnly)) && s.id < 5) return false;
+          if ((isResumeMode || (isRenewMode && resumePaymentOnly)) && s.id !== 5) return false;
+          if (s.id === CHECKOUT_MODULES_STEP && !showModulesInCheckout) return false;
           if (s.id === 1 && skipPlanStep) return false;
           /** Upgrade logado: pula cadastro de administrador. */
           if (isCheckoutUpgrade && s.id === 3) return false;
@@ -1865,6 +1985,7 @@ export default function PlanCheckout() {
     resumePaymentOnly,
     skipPlanStep,
     isCheckoutUpgrade,
+    showModulesInCheckout,
     t,
   ]);
 
@@ -2258,100 +2379,21 @@ export default function PlanCheckout() {
     }
 
     return (
-      <form
-        id="checkout-admin-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await handleNext();
-        }}
-        className="space-y-5"
-      >
-        <section className="space-y-3">
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Perfil
-            </p>
-            <p className="text-xs text-muted-foreground">{t('admin_contact')}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <Label htmlFor="responsible_name">{t('admin_name')}</Label>
-              <Input
-                id="responsible_name"
-                value={company.responsible_name}
-                onChange={(e) => setCompany((c) => ({ ...c, responsible_name: e.target.value }))}
-                placeholder="Nome completo"
-                required
-                autoComplete="name"
-              />
-            </div>
-            <div>
-              <Label htmlFor="email">{t('email')}</Label>
-              <Input
-                id="email"
-                type="email"
-                value={company.email}
-                onChange={(e) => setCompany((c) => ({ ...c, email: e.target.value }))}
-                placeholder="email@empresa.com"
-                required
-                autoComplete="email"
-              />
-            </div>
-            <div>
-              <Label htmlFor="admin_whatsapp" title="DDD + número; unicidade na plataforma">
-                WhatsApp *
-              </Label>
-              <Input
-                id="admin_whatsapp"
-                value={adminWhatsapp}
-                onChange={(e) => setAdminWhatsapp(formatPhoneBrDigits(e.target.value))}
-                placeholder="(11) 99999-9999"
-                inputMode="tel"
-                autoComplete="tel"
-                required
-              />
-            </div>
-          </div>
-        </section>
-
-        <section className="space-y-3 border-t border-border/60 pt-4">
-          <div className="space-y-0.5">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              <Lock className="h-3 w-3" aria-hidden />
-              Segurança
-            </p>
-            <p className="text-xs text-muted-foreground">{t('password_hint')}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="password">{t('password')}</Label>
-              <Input
-                id="password"
-                type="password"
-                name="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={6}
-              />
-            </div>
-            <div>
-              <Label htmlFor="password_confirm">{t('password_confirm')}</Label>
-              <Input
-                id="password_confirm"
-                type="password"
-                name="confirm-new-password"
-                value={passwordConfirm}
-                onChange={(e) => setPasswordConfirm(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={6}
-              />
-            </div>
-          </div>
-        </section>
-      </form>
+      <CheckoutAdminCard
+        name={company.responsible_name}
+        email={company.email}
+        whatsapp={adminWhatsapp}
+        password={password}
+        passwordConfirm={passwordConfirm}
+        photoUrl={adminAvatarPreview}
+        onName={(value) => setCompany((c) => ({ ...c, responsible_name: value }))}
+        onEmail={(value) => setCompany((c) => ({ ...c, email: value }))}
+        onWhatsapp={(value) => setAdminWhatsapp(formatPhoneBrDigits(value))}
+        onPassword={setPassword}
+        onPasswordConfirm={setPasswordConfirm}
+        onPhoto={handleAdminPhotoPick}
+        onSubmit={handleNext}
+      />
     );
   };
 
@@ -2948,7 +2990,9 @@ export default function PlanCheckout() {
       ? 'Pagamento confirmado'
       : seatAddonBillingContextActive && step === 4
         ? 'Resumo — assentos adicionais'
-        : STEP_DEFS[step - 1] ? t(STEP_DEFS[step - 1].titleKey) : '';
+        : STEP_DEFS.find((s) => s.id === step)
+          ? t(STEP_DEFS.find((s) => s.id === step)!.titleKey)
+          : '';
   const checkoutDisplayPm = effectivePaymentDisplayMethod(result, paymentMethod);
   /** Bloqueia passos 1–3 até sessão + checkout-context concluírem (evita disputa com fluxo normal). */
   const showResumeBlockingLoader =
@@ -2970,11 +3014,13 @@ export default function PlanCheckout() {
             : 'Conclua o pagamento da sua conta.'
           : step === 1
           ? t('step1_desc')
-          : step === 2
+            : step === 2
             ? isCheckoutUpgrade
               ? 'Confirme o telefone (opcional) e continue.'
               : 'Nome da empresa e logos opcionais (claro/escuro).'
-            : step === 3
+            : step === CHECKOUT_MODULES_STEP
+              ? 'O painel mostra só o que estiver ligado. Dá para mudar depois em Configurações.'
+              : step === 3
               ? 'Dados de acesso do administrador.'
               : step === 4
                 ? seatAddonBillingContextActive
@@ -3056,6 +3102,34 @@ export default function PlanCheckout() {
           <Button type="submit" form="checkout-company-form" disabled={authLoading}>
             {t('next')}
           </Button>
+        </div>
+      );
+    }
+
+    if (step === CHECKOUT_MODULES_STEP) {
+      const goToNext = (useAll: boolean) => {
+        if (useAll || checkoutModulesLoadFailed) {
+          setCheckoutModulesUseAll(true);
+          setCheckoutModuleEnabled(Object.fromEntries(checkoutModules.map((card) => [card.key, true])));
+        } else {
+          setCheckoutModulesUseAll(false);
+        }
+        setStep(isCheckoutUpgrade ? 4 : 3);
+      };
+      return (
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          {backBtn}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => goToNext(true)} disabled={checkoutModulesLoading}>
+              Pular
+            </Button>
+            <Button type="button" variant="outline" onClick={() => goToNext(true)} disabled={checkoutModulesLoading}>
+              Usar tudo do plano
+            </Button>
+            <Button type="button" onClick={() => goToNext(false)} disabled={checkoutModulesLoading}>
+              {t('next')}
+            </Button>
+          </div>
         </div>
       );
     }
@@ -3230,7 +3304,7 @@ export default function PlanCheckout() {
       hideFooter={hideShellFooter}
       footerActions={renderFooterActions()}
     >
-      <div className="mb-3">
+      <div className={cn('mb-3', step === 3 && 'mx-auto w-full max-w-md text-center lg:max-w-4xl lg:text-left')}>
         <h2
           ref={stepTitleRef}
           tabIndex={-1}
@@ -3271,7 +3345,8 @@ export default function PlanCheckout() {
         }
         className={cn(
           'rounded-xl border border-border/60 bg-card/40 p-4 shadow-sm sm:p-5',
-          'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200'
+          'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200',
+          step === 3 && 'mx-auto w-full max-w-md overflow-hidden p-0 sm:p-0 lg:max-w-4xl',
         )}
       >
         {showResumeBlockingLoader ? (
@@ -3309,6 +3384,42 @@ export default function PlanCheckout() {
           <>
             {step === 1 && renderPlanPicker()}
             {step === 2 && renderCompanyStep()}
+            {step === CHECKOUT_MODULES_STEP && (
+              <div className="space-y-4">
+                {checkoutModulesLoading ? (
+                  <div className="flex min-h-40 items-center justify-center text-muted-foreground">
+                    <Loader2 className="h-6 w-6 animate-spin" aria-label="Carregando módulos" />
+                  </div>
+                ) : checkoutModulesLoadFailed ? (
+                  <p className="text-sm text-muted-foreground">
+                    Não foi possível carregar a lista. Você pode usar tudo do plano e ajustar depois em Configurações.
+                  </p>
+                ) : checkoutModules.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Seu plano não tem módulos opcionais. O painel segue com o que já está incluso.</p>
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      {checkoutModules.filter((card) => checkoutModuleEnabled[card.key] !== false).length} de{' '}
+                      {checkoutModules.length} ligados
+                    </p>
+                    <WorkspaceModuleChoiceList
+                      modules={checkoutModules.map((card) => ({
+                        ...card,
+                        enabled: checkoutModuleEnabled[card.key] !== false,
+                        includedInPlan: true,
+                        canEdit: true,
+                      }))}
+                      tone="settings"
+                      desktopColumns={3}
+                      onToggle={(module, enabled) => {
+                        setCheckoutModulesUseAll(false);
+                        setCheckoutModuleEnabled((current) => ({ ...current, [module.key]: enabled }));
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+            )}
             {step === 3 && renderAdminStep()}
             {step === 4 && renderSummary()}
             {step === 5 && renderPayment()}

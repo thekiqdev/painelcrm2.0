@@ -1,4 +1,4 @@
-import { Building2, Check, MessageCircle, User, Users } from 'lucide-react';
+import { Building2, Check, LayoutGrid, MessageCircle, User, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { OnboardingJourneyStepId } from '../OnboardingJourneyProgressTracker';
@@ -6,6 +6,7 @@ import type { OnboardingJourneyStepId } from '../OnboardingJourneyProgressTracke
 const STEPS: { id: OnboardingJourneyStepId; label: string; icon: LucideIcon }[] = [
   { id: 'profile', label: 'Perfil', icon: User },
   { id: 'company', label: 'Empresa', icon: Building2 },
+  { id: 'modules', label: 'Módulos', icon: LayoutGrid },
   { id: 'users', label: 'Equipe', icon: Users },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
 ];

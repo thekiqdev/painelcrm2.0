@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { pool } from '../utils/db.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { FEATURE_KEYS, FEATURE_LABELS, isValidFeatureKey } from '../constants/features.js';
+import { buildWorkspaceModuleViews } from '../constants/workspaceModules.js';
 import { z } from 'zod';
 import { isBillingMulticurrencyEnabled } from '../i18n/billingMulticurrencyFlags.js';
 import {
@@ -405,6 +406,35 @@ export async function listPublicPlans(req: Request, res: Response): Promise<void
     res.json(out);
   } catch (error: any) {
     console.error('listPublicPlans error:', error);
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+}
+
+/** Cards do plano para o passo “O que você vai usar?” no checkout, antes da conta existir. */
+export async function getPublicPlanWorkspaceModules(req: Request, res: Response): Promise<void> {
+  try {
+    const planId = String(req.params.planId ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(planId)) {
+      res.status(400).json({ error: 'Plano inválido.' });
+      return;
+    }
+    const plan = await pool.query(`SELECT id FROM plans WHERE id = $1 AND is_active = true`, [planId]);
+    if (plan.rows.length === 0) {
+      res.status(404).json({ error: 'Plano não encontrado.' });
+      return;
+    }
+    const features = await pool.query<{ feature_key: string }>(
+      `SELECT feature_key FROM plan_features WHERE plan_id = $1 AND enabled = true`,
+      [planId],
+    );
+    const modules = buildWorkspaceModuleViews(
+      features.rows.map((row) => row.feature_key),
+      [],
+      true,
+    ).filter((card) => card.includedInPlan);
+    res.json({ modules });
+  } catch (error: any) {
+    console.error('getPublicPlanWorkspaceModules error:', error);
     res.status(500).json({ error: error.message || 'Internal server error' });
   }
 }

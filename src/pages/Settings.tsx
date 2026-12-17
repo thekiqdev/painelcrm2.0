@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useContext } from "react";
 import { SettingsLayoutContext } from "@/layouts/SettingsLayout";
 import { CompanyDataSection } from "@/components/settings/CompanyDataSection";
+import { WorkspaceModulesSection } from "@/components/settings/WorkspaceModulesSection";
 import { PageContentSkeleton } from "@/components/PageContentSkeleton";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/sonner";
@@ -100,6 +101,8 @@ const Settings = () => {
   switch (activeSection) {
     case "companyData":
       return <CompanyDataSection handleSave={handleSave} />;
+    case "modules":
+      return <WorkspaceModulesSection />;
     case "users":
       return (
         <SectionSuspense>

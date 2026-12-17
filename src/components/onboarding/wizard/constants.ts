@@ -1,7 +1,7 @@
-import { Building2, MessageCircle, Users } from 'lucide-react';
+import { Building2, LayoutGrid, MessageCircle, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-export type OperationalWizardStepId = 'company' | 'users' | 'whatsapp';
+export type OperationalWizardStepId = 'company' | 'modules' | 'users' | 'whatsapp';
 
 export const OPERATIONAL_WIZARD_STEPS: {
   id: OperationalWizardStepId;
@@ -18,6 +18,14 @@ export const OPERATIONAL_WIZARD_STEPS: {
     icon: Building2,
     headline: 'Identidade da sua operação',
     subtitle: 'Nome e logos — o que clientes e equipe vão reconhecer no workspace.',
+  },
+  {
+    id: 'modules',
+    label: 'Módulos',
+    short: 'Uso',
+    icon: LayoutGrid,
+    headline: 'O que você vai usar?',
+    subtitle: 'O painel mostra só o que estiver ligado. Dá para mudar depois em Configurações.',
   },
   {
     id: 'users',

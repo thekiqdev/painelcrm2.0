@@ -102,7 +102,7 @@ export function CheckoutAppShell({
 
       <main
         ref={mainRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className="checkout-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={
           keyboardOpen
             ? { paddingBottom: Math.max(12, Math.min(keyboardInset, 280)) }

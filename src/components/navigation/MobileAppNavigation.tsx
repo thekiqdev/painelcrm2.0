@@ -34,6 +34,7 @@ import { MobileMoreQuickAccessCustomizeDialog } from "@/components/navigation/Mo
 import { MobileQuickAccessSortableGrid } from "@/components/navigation/MobileQuickAccessSortableGrid";
 import { useTranslation } from "react-i18next";
 import { formatUnseenCount, useLeadUnseenCount } from "@/hooks/useLeadUnseenCount";
+import { mobileBottomBarSlots } from "@/lib/workspaceNavigation";
 
 const NAV_BY_ID: Record<string, string> = {
   dashboard: "dashboard",
@@ -274,9 +275,21 @@ function MobileAppNavigationImpl() {
       }
     : null;
 
-  const bottomItems = [homeItem, clientsItem, chargesItem, chatItem].filter(
-    (item): item is MobileNavItem => item !== null,
-  );
+  const bottomSlots = mobileBottomBarSlots({
+    clients: clientsItem != null,
+    invoices: chargesItem != null,
+    chat: chatItem != null,
+  });
+  const bottomItemBySlot = {
+    home: homeItem,
+    clients: clientsItem,
+    invoices: chargesItem,
+    chat: chatItem,
+  };
+  const bottomItems = bottomSlots.flatMap((slot) => {
+    const item = bottomItemBySlot[slot];
+    return item ? [item] : [];
+  });
 
   const labelFor = useCallback((id: string) => t(NAV_BY_ID[id] ?? "dashboard"), [t]);
 

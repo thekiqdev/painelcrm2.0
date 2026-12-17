@@ -15,6 +15,7 @@ import {
   Images,
   LayoutTemplate,
   KeyRound,
+  LayoutGrid,
   LifeBuoy,
   MessageSquare,
   Settings,
@@ -26,6 +27,7 @@ import {
 
 export type SettingSection =
   | "companyData"
+  | "modules"
   | "users"
   | "teams"
   | "userManagement"
@@ -119,6 +121,15 @@ const BASE_ITEMS: SettingsNavItem[] = [
     sidebarCategory: "Geral",
     mobileCategory: "Empresa",
     pathSegment: "company",
+  },
+  {
+    id: "modules",
+    title: "Módulos",
+    description: "Escolha o que aparece no painel",
+    icon: LayoutGrid,
+    sidebarCategory: "Geral",
+    mobileCategory: "Empresa",
+    pathSegment: "modulos",
   },
   {
     id: "preferences",
@@ -369,6 +380,7 @@ export function settingsNavItemBySection(section: SettingSection): SettingsNavIt
 export const SECTION_QUERY_VALUES: SettingSection[] = [
   "companyData",
   "preferences",
+  "modules",
   "users",
   "teams",
   "userManagement",

@@ -56,6 +56,8 @@ import {
   type OperationalSummary,
 } from '@/components/onboarding/wizard/OperationalSummaryStep';
 import { OPERATIONAL_WIZARD_STEPS } from '@/components/onboarding/wizard/constants';
+import { ModulesOnboardingStep, ModulesStepFooter } from '@/components/onboarding/wizard/modules-step';
+import { getWorkspaceModules, type WorkspaceModuleView } from '@/services/workspaceModules';
 import { setOnboardingSessionAvatar } from '@/lib/onboardingSessionStorage';
 import { ONBOARDING_AVATAR_CHANGED } from '@/hooks/useOnboardingSessionAvatar';
 import {
@@ -116,7 +118,7 @@ function StepHeading({ title, subtitle, compact }: { title: string; subtitle: st
 export default function AcquisitionOperationalOnboarding() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { setTokenAndUser, refreshUser } = useAuth();
+  const { setTokenAndUser, refreshUser, refreshFeatures, session } = useAuth();
   const sessionToken = params.get('session') ?? sessionStorage.getItem(SESSION_KEY) ?? '';
 
   const [loading, setLoading] = useState(true);
@@ -132,6 +134,10 @@ export default function AcquisitionOperationalOnboarding() {
   } | null>(null);
   const [stepOverride, setStepOverride] = useState<OperationalWizardStepId | 'provision' | 'summary' | null>(null);
   const [summary, setSummary] = useState<OperationalSummary | null>(null);
+  const [moduleCards, setModuleCards] = useState<WorkspaceModuleView[]>([]);
+  const [moduleEnabled, setModuleEnabled] = useState<Record<string, boolean>>({});
+  const [modulesLoading, setModulesLoading] = useState(false);
+  const [modulesLoadFailed, setModulesLoadFailed] = useState(false);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -474,6 +480,40 @@ export default function AcquisitionOperationalOnboarding() {
     }
   }
 
+  async function handleModules(useAll: boolean) {
+    if (!sessionToken) return;
+    if (!useAll && (modulesLoading || modulesLoadFailed)) return;
+    setSubmitting(true);
+    try {
+      const res = await apiClient.post<{ ok: boolean; wizard?: WizardState; error?: string }>(
+        '/api/onboarding/wizard/modules',
+        {
+          session_token: sessionToken,
+          use_all: useAll,
+          modules: useAll
+            ? []
+            : moduleCards.map((card) => ({
+                key: card.key,
+                enabled: moduleEnabled[card.key] !== false,
+              })),
+        },
+      );
+      if (res.error || !res.data?.ok) {
+        toast.error(res.data?.error || res.error || 'Não foi possível salvar os módulos.');
+        return;
+      }
+      setWizard(res.data.wizard ?? null);
+      setStepOverride(null);
+      try {
+        await refreshFeatures();
+      } catch {
+        /* o menu atualiza no próximo carregamento */
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleUsers() {
     if (!sessionToken) return;
     setSubmitting(true);
@@ -541,6 +581,34 @@ export default function AcquisitionOperationalOnboarding() {
     autoSkipUsersRef.current = true;
     void skipStep('users');
   }, [loading, teamStepEnabled, sessionToken, displayStep]);
+
+  useEffect(() => {
+    if (displayStep !== 'modules') return;
+    if (!session?.token && !apiClient.getToken()) {
+      setModulesLoading(true);
+      return;
+    }
+    let cancelled = false;
+    setModulesLoading(true);
+    setModulesLoadFailed(false);
+    void getWorkspaceModules().then((res) => {
+      if (cancelled) return;
+      if (res.error || !res.data) {
+        setModulesLoadFailed(true);
+        setModuleCards([]);
+        setModuleEnabled({});
+      } else {
+        const included = res.data.modules.filter((module) => module.includedInPlan);
+        setModuleCards(included);
+        setModuleEnabled(Object.fromEntries(included.map((module) => [module.key, module.enabled])));
+        setModulesLoadFailed(false);
+      }
+      setModulesLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [displayStep, session?.token]);
 
   const finalizeWhatsapp = useCallback(
     async (instId: string, profile?: WhatsappProfile) => {
@@ -627,9 +695,17 @@ export default function AcquisitionOperationalOnboarding() {
     }
   }
 
+  function sawModulesStep() {
+    return Boolean(wizard?.completed_steps?.includes('modules'));
+  }
+
   function goBack() {
-    if (displayStep === 'users') setStepOverride('company');
-    else if (displayStep === 'whatsapp') setStepOverride(teamStepEnabled ? 'users' : 'company');
+    if (displayStep === 'modules') setStepOverride('company');
+    else if (displayStep === 'users') setStepOverride(sawModulesStep() ? 'modules' : 'company');
+    else if (displayStep === 'whatsapp') {
+      if (teamStepEnabled) setStepOverride('users');
+      else setStepOverride(sawModulesStep() ? 'modules' : 'company');
+    }
   }
 
   function enterDashboard() {
@@ -638,9 +714,11 @@ export default function AcquisitionOperationalOnboarding() {
   }
 
   const canGoBack =
-    (displayStep === 'users' && teamStepEnabled) || displayStep === 'whatsapp';
+    displayStep === 'modules' ||
+    (displayStep === 'users' && teamStepEnabled) ||
+    displayStep === 'whatsapp';
 
-  const wizardJourneySteps: ActivationJourneyStepId[] = ['company', 'users', 'whatsapp'];
+  const wizardJourneySteps: ActivationJourneyStepId[] = ['company', 'modules', 'users', 'whatsapp'];
   const showWizardAside =
     displayStep !== 'summary' &&
     displayStep !== 'completed' &&
@@ -651,6 +729,7 @@ export default function AcquisitionOperationalOnboarding() {
   const isAutoProvisioning =
     isProvisionStep && Boolean(credentialDraftPassword) && needsProvision && !provisionManualFallback;
   const isCompanyStep = displayStep === 'company';
+  const isModulesStep = displayStep === 'modules';
   const isTeamStep = displayStep === 'users' && teamStepEnabled;
   const isWhatsappStep = displayStep === 'whatsapp';
   const isCompletedStep = displayStep === 'completed';
@@ -660,8 +739,8 @@ export default function AcquisitionOperationalOnboarding() {
   const whatsappDisplayCompletedSteps =
     whatsappActivated || isCompletedStep
       ? teamStepEnabled
-        ? ['company', 'users', 'whatsapp']
-        : ['company', 'whatsapp']
+        ? ['company', ...(wizard?.completed_steps?.includes('modules') ? ['modules'] : []), 'users', 'whatsapp']
+        : ['company', ...(wizard?.completed_steps?.includes('modules') ? ['modules'] : []), 'whatsapp']
       : (wizard?.completed_steps ?? []);
 
   const readyWhatsapp = useMemo(() => {
@@ -766,6 +845,19 @@ export default function AcquisitionOperationalOnboarding() {
           />
         </div>
       </>
+    ) : isModulesStep && wizard ? (
+      <>
+        <div className="lg:hidden">
+          <OnboardingJourneyProgressTracker currentStepId="modules" teamStepEnabled={teamStepEnabled} />
+        </div>
+        <div className="hidden lg:block">
+          <ActivationProgressRail
+            progress={wizard.activation_progress}
+            currentStepId="modules"
+            completedSteps={wizard.completed_steps}
+          />
+        </div>
+      </>
     ) : isTeamStep ? (
       <div className="lg:hidden">
         <OnboardingJourneyProgressTracker currentStepId="users" teamStepEnabled={teamStepEnabled} />
@@ -839,6 +931,16 @@ export default function AcquisitionOperationalOnboarding() {
         loading={submitting}
         disabled={companyContinueDisabled}
       />
+    ) : isModulesStep ? (
+      <ModulesStepFooter
+        enabledCount={moduleCards.filter((card) => moduleEnabled[card.key] !== false).length}
+        total={moduleCards.length}
+        loading={submitting}
+        continueDisabled={modulesLoading || modulesLoadFailed}
+        onBack={goBack}
+        onUseAll={() => void handleModules(true)}
+        onContinue={() => void handleModules(false)}
+      />
     ) : isTeamStep ? (
       <>
         <div className="lg:hidden">
@@ -900,9 +1002,10 @@ export default function AcquisitionOperationalOnboarding() {
       header={header ?? <div />}
       footer={footer ?? undefined}
       aside={wizardAside ?? undefined}
-      mobileFixedFooter={showProvisionPasswordUi || isCompanyStep || isTeamStep || isCompletedStep}
-      reserveMobileFooterSpace={showProvisionPasswordUi || isCompanyStep || isTeamStep || isCompletedStep}
-      compactVertical={isCompanyStep || isWhatsappStep || isCompletedStep}
+      mobileFixedFooter={showProvisionPasswordUi || isCompanyStep || isModulesStep || isTeamStep || isCompletedStep}
+      reserveMobileFooterSpace={showProvisionPasswordUi || isCompanyStep || isModulesStep || isTeamStep || isCompletedStep}
+      tallMobileFooter={isModulesStep}
+      compactVertical={isCompanyStep || isModulesStep || isWhatsappStep || isCompletedStep}
       className={isCompanyStep ? 'lg:overflow-hidden' : undefined}
     >
       {displayStep === 'summary' && summary ? (
@@ -983,8 +1086,26 @@ export default function AcquisitionOperationalOnboarding() {
             </>
           ) : isWhatsappStep && !whatsappActivated ? (
             <StepHeading title={stepMeta.headline} subtitle={stepMeta.subtitle} compact />
-          ) : !isCompanyStep && !isTeamStep && !isWhatsappStep && !isCompletedStep ? (
+          ) : !isCompanyStep && !isTeamStep && !isModulesStep && !isWhatsappStep && !isCompletedStep ? (
             <StepHeading title={stepMeta.headline} subtitle={stepMeta.subtitle} compact={isWhatsappStep} />
+          ) : null}
+
+          {isModulesStep ? (
+            <ModulesOnboardingStep
+              title={stepMeta.headline}
+              subtitle={stepMeta.subtitle}
+              modules={moduleCards.map((card) => ({
+                ...card,
+                enabled: moduleEnabled[card.key] !== false,
+                includedInPlan: true,
+                canEdit: true,
+              }))}
+              loading={modulesLoading}
+              failed={modulesLoadFailed}
+              onToggle={(module, enabled) =>
+                setModuleEnabled((current) => ({ ...current, [module.key]: enabled }))
+              }
+            />
           ) : null}
 
           {isTeamStep ? (

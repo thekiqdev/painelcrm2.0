@@ -18,6 +18,8 @@ type Props = {
   mobileFixedFooter?: boolean;
   /** Espaço inferior no scroll para não cobrir conteúdo com footer fixo. */
   reserveMobileFooterSpace?: boolean;
+  /** Rodapé do celular com duas ações. Reserva mais espaço para a lista não ficar atrás dele. */
+  tallMobileFooter?: boolean;
   /** Reduz padding vertical do conteúdo (etapas densas como Empresa). */
   compactVertical?: boolean;
 };
@@ -31,6 +33,7 @@ export function OperationalOnboardingFocusLayout({
   className,
   mobileFixedFooter = false,
   reserveMobileFooterSpace = false,
+  tallMobileFooter = false,
   compactVertical = false,
 }: Props) {
   return (
@@ -69,7 +72,7 @@ export function OperationalOnboardingFocusLayout({
       <main
         className={cn(
           'relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto',
-          reserveMobileFooterSpace && 'max-lg:pb-32',
+          reserveMobileFooterSpace && (tallMobileFooter ? 'max-lg:pb-44' : 'max-lg:pb-32'),
           className,
         )}
       >

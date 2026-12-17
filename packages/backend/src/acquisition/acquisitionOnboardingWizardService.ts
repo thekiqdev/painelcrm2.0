@@ -33,13 +33,17 @@ import {
 } from '../services/platformNotifications/platformBusinessNotifications.js';
 import { observeOnboardingCompletedShadow } from '../lifecycle/lifecycleDebugService.js';
 import { promoteLifecycleCard } from '../lifecycle/lifecyclePromotionService.js';
+import { getCommercialFeaturesForTenant } from '../services/featureFlagService.js';
+import { saveTenantWorkspacePreferences } from '../services/workspaceModulesService.js';
+import { workspacePreferencesForOnboarding } from '../constants/workspaceModules.js';
 
 const STEP_RESUME_INDEX: Record<string, number> = {
   provision: 0,
   company: 1,
-  users: 2,
-  whatsapp: 3,
-  completed: 4,
+  modules: 2,
+  users: 3,
+  whatsapp: 4,
+  completed: 5,
 };
 
 export function buildWizardStatePayload(session: OnboardingSessionRow): OnboardingWizardStatePayload {
@@ -240,6 +244,39 @@ export async function completeWizardCompanyStep(input: {
   return { ok: true, wizard };
 }
 
+export async function completeWizardModulesStep(input: {
+  sessionToken: string;
+  tenantId: string;
+  userId: string;
+  useAll: boolean;
+  modules: Array<{ key: string; enabled: boolean }>;
+}): Promise<{ ok: boolean; wizard?: OnboardingWizardStatePayload; reason?: string; error?: string }> {
+  const loaded = await loadSessionWithLead(input.sessionToken);
+  if (!loaded || loaded.session.tenant_id !== input.tenantId) {
+    return { ok: false, reason: 'session_mismatch' };
+  }
+
+  const commercial = await getCommercialFeaturesForTenant(input.tenantId);
+  const verdict = workspacePreferencesForOnboarding(commercial, {
+    useAll: input.useAll,
+    modules: input.modules,
+  });
+  if (!verdict.ok) {
+    return { ok: false, reason: verdict.code, error: verdict.error };
+  }
+  const preferences = verdict.preferences;
+
+  if (preferences.length > 0) {
+    await saveTenantWorkspacePreferences(input.tenantId, input.userId, preferences);
+  }
+
+  const wizard = await persistStepCompletion(loaded.session, 'modules', {
+    modules: { use_all: input.useAll },
+  });
+
+  return { ok: true, wizard };
+}
+
 export async function completeWizardUsersStep(input: {
   sessionToken: string;
   tenantId: string;
@@ -385,7 +422,7 @@ export async function completeWizardWhatsappStep(input: {
     current_step: 'completed',
     activation_progress: 100,
     status: 'completed',
-    resume_step: 4,
+    resume_step: STEP_RESUME_INDEX.completed,
   });
 
   await pool.query(
@@ -517,7 +554,7 @@ export async function skipWizardWhatsappStep(input: {
     current_step: 'completed',
     activation_progress: 100,
     status: 'completed',
-    resume_step: 4,
+    resume_step: STEP_RESUME_INDEX.completed,
     metadata: {
       whatsapp_skipped: true,
       onboarding_state: 'completed',

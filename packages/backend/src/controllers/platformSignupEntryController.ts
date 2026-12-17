@@ -67,6 +67,7 @@ export async function patchSuperadminSignupAcquisitionSettings(
       config: next,
       effective_entry_mode: publicPayload.entry_mode,
       paths: publicPayload.paths,
+      acquisition_flags: publicPayload.acquisition_flags,
     });
   } catch (e) {
     if (e instanceof z.ZodError) {

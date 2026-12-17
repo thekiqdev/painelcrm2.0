@@ -44,6 +44,9 @@ import {
   persistTenantMarketingAttribution,
 } from '../services/marketingAttributionService.js';
 import { getRequestLocale } from '../middleware/localeMiddleware.js';
+import { getCommercialFeaturesForTenant } from '../services/featureFlagService.js';
+import { saveTenantWorkspacePreferences } from '../services/workspaceModulesService.js';
+import { WORKSPACE_MODULE_CARDS, workspacePreferencesForOnboarding } from '../constants/workspaceModules.js';
 
 const validateCheckoutAdminBodySchema = z.object({
   email: z.string().email(),
@@ -69,7 +72,54 @@ const planPurchaseBodySchema = z.object({
   /** WhatsApp do admin (normalizado no backend); alternativa legada: só `phone`. */
   whatsapp: z.string().optional(),
   marketing_attribution: marketingAttributionInputSchema.optional().nullable(),
+  workspace_modules: z
+    .object({
+      use_all: z.boolean().optional(),
+      modules: z
+        .array(
+          z.object({
+            key: z.string().trim().min(1),
+            enabled: z.boolean(),
+          }),
+        )
+        .max(WORKSPACE_MODULE_CARDS.length)
+        .optional(),
+    })
+    .optional(),
 });
+
+async function applyCheckoutWorkspaceModules(
+  tenantId: string,
+  userId: string | undefined,
+  input: z.infer<typeof planPurchaseBodySchema>['workspace_modules'],
+): Promise<void> {
+  if (!input) return;
+  try {
+    let actorId = userId;
+    if (!actorId) {
+      const admin = await pool.query<{ id: string }>(
+        `SELECT id FROM users WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
+        [tenantId],
+      );
+      actorId = admin.rows[0]?.id;
+    }
+    if (!actorId) return;
+    const commercial = await getCommercialFeaturesForTenant(tenantId);
+    const verdict = workspacePreferencesForOnboarding(commercial, {
+      useAll: input.use_all === true,
+      modules: input.modules ?? [],
+    });
+    if (!verdict.ok) {
+      console.warn('[plan-purchase] workspace_modules_ignored', verdict.code);
+      return;
+    }
+    if (verdict.preferences.length > 0) {
+      await saveTenantWorkspacePreferences(tenantId, actorId, verdict.preferences);
+    }
+  } catch (err) {
+    console.warn('[plan-purchase] workspace_modules_failed', err);
+  }
+}
 
 function slugify(name: string): string {
   const base = name
@@ -394,6 +444,7 @@ export async function postPlanPurchase(req: AuthRequest, res: Response): Promise
     }
 
     const checkoutCurrency = body.currency === 'USD' || body.currency === 'EUR' ? body.currency : 'BRL';
+    await applyCheckoutWorkspaceModules(tenantId, req.userId, body.workspace_modules);
     if (checkoutCurrency !== 'BRL') {
       if (body.payment_method === 'PIX' || body.payment_method === 'BOLETO') {
         jsonError(res, 400, 'PIX e boleto estão disponíveis só em real (BRL).', 'PIX_ONLY_BRL');
@@ -893,6 +944,7 @@ export async function postCompleteSignupTrial(req: AuthRequest, res: Response): 
       }
 
       schedulePublishPlatformTrialStarted(tenant.id);
+      await applyCheckoutWorkspaceModules(tenant.id, user.id, body.workspace_modules);
       const token = generateToken({ userId: user.id, email: user.email });
       res.status(201).json({
         token,
@@ -1041,6 +1093,8 @@ export async function postCompleteSignupTrial(req: AuthRequest, res: Response): 
     });
 
     await client.query('COMMIT');
+
+    await applyCheckoutWorkspaceModules(tenantId, userId, body.workspace_modules);
 
     setImmediate(() => notifySuperAdminsNewTenant(name, tenantId).catch(() => {}));
     schedulePublishPlatformAccountCreated(tenantId, getRequestLocale(req));

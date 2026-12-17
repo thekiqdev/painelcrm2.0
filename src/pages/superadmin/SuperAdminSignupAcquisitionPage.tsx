@@ -64,7 +64,12 @@ export default function SuperAdminSignupAcquisitionPage() {
       invalidateSignupCaches();
       await Promise.all([loadSignupStrategy(true), loadSignupEntryConfig(true)]);
     }
-    setData(res.data);
+    setData({
+      ...data,
+      ...res.data,
+      paths: res.data.paths ?? data.paths,
+      acquisition_flags: res.data.acquisition_flags ?? data.acquisition_flags ?? {},
+    });
     toast.success('Configuração salva');
   }
 
@@ -176,7 +181,7 @@ export default function SuperAdminSignupAcquisitionPage() {
         </CardHeader>
         <CardContent>
           <ul className="grid gap-1 text-sm font-mono">
-            {Object.entries(data.acquisition_flags).map(([k, v]) => (
+            {Object.entries(data.acquisition_flags ?? {}).map(([k, v]) => (
               <li key={k} className="flex justify-between border-b border-border/50 py-1">
                 <span>{k}</span>
                 <span className={v ? 'text-green-600' : 'text-muted-foreground'}>{v ? 'on' : 'off'}</span>

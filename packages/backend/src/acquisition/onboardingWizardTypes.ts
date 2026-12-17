@@ -1,4 +1,4 @@
-export type OnboardingWizardStepId = 'provision' | 'company' | 'users' | 'whatsapp' | 'completed';
+export type OnboardingWizardStepId = 'provision' | 'company' | 'modules' | 'users' | 'whatsapp' | 'completed';
 
 export type OnboardingWizardStatePayload = {
   onboarding_state: 'active' | 'completed';
@@ -12,6 +12,9 @@ export type OnboardingWizardStatePayload = {
       logo_light_url?: string | null;
       logo_dark_url?: string | null;
       workspace_name?: string;
+    };
+    modules?: {
+      use_all?: boolean;
     };
     users?: {
       members: Array<{ email: string; full_name: string; role: string; phone?: string | null }>;
@@ -27,7 +30,7 @@ export type OnboardingWizardStatePayload = {
   };
 };
 
-export const WIZARD_STEP_ORDER: OnboardingWizardStepId[] = ['company', 'users', 'whatsapp'];
+export const WIZARD_STEP_ORDER: OnboardingWizardStepId[] = ['company', 'modules', 'users', 'whatsapp'];
 
 export function isTeamStepEnabled(usersCount: number | null | undefined): boolean {
   return (usersCount ?? 1) > 1;
@@ -39,7 +42,7 @@ export function wizardProgressPercent(
 ): number {
   const order = isTeamStepEnabled(usersCount)
     ? WIZARD_STEP_ORDER
-    : (['company', 'whatsapp'] as OnboardingWizardStepId[]);
+    : WIZARD_STEP_ORDER.filter((step) => step !== 'users');
   const done = order.filter((s) => completed.includes(s)).length;
   return Math.round((done / order.length) * 100);
 }
